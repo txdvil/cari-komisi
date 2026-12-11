@@ -28,3 +28,7 @@
 ## Memperbarui ke versi baru
 Ganti isi folder `cari-komisi` dengan versi baru, lalu di `chrome://extensions` klik tombol ↻ (reload) di kartu Cari Komisi.
 Refresh juga tab affiliate.shopee.co.id dan tab Shopee yang sedang terbuka.
+
+## Rilis otomatis
+Setiap push ke `main` menjalankan GitHub Actions. Kalau versi di `manifest.json` belum punya release, zip ekstensi
+diterbitkan di tab **Releases** sebagai `cari-komisi-v<versi>.zip`. Untuk rilis baru, naikkan dulu `version` di manifest.json.

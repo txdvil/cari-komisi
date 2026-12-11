@@ -1,0 +1,52 @@
+name: Release
+
+# Setiap push ke main: jika versi di manifest.json belum punya release,
+# buat zip ekstensi dan terbitkan sebagai GitHub Release (tag v<versi>).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Baca versi
+        id: v
+        run: echo "version=$(jq -r .version manifest.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Cek apakah release sudah ada
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ steps.v.outputs.version }}" >/dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "Release v${{ steps.v.outputs.version }} sudah ada, dilewati. Naikkan versi di manifest.json untuk rilis baru."
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Buat zip
+        if: steps.exists.outputs.found == 'false'
+        run: |
+          mkdir -p dist/cari-komisi
+          cp -r manifest.json background.js app.html app.css app.js lib content icons BACA-SAYA.md dist/cari-komisi/
+          cd dist && zip -rq "cari-komisi-v${{ steps.v.outputs.version }}.zip" cari-komisi
+
+      - name: Terbitkan release
+        if: steps.exists.outputs.found == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.v.outputs.version }}" \
+            "dist/cari-komisi-v${{ steps.v.outputs.version }}.zip" \
+            --title "Cari Komisi v${{ steps.v.outputs.version }}" \
+            --notes "$(git log -1 --pretty=%B)
+
+          Cara pasang/perbarui: ekstrak zip, ganti isi folder cari-komisi, lalu klik reload di chrome://extensions."
