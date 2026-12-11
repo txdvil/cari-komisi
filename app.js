@@ -1,4 +1,5 @@
 import { SORTS, listOffers, checkItem, shortLinks, rupiah, compact } from './lib/aff.js';
+import { parsePairCode, originOf, getSites, saveSites, wpFetch, sendToWp, productsMap, shortName } from './lib/wp.js';
 
 const $ = (s) => document.querySelector(s);
 const state = {
@@ -12,7 +13,10 @@ const state = {
   savedCol: 'komisi',
   savedDir: -1,
   stop: false,
-  busy: false
+  busy: false,
+  sites: [],
+  wpMap: {},
+  sg: [] // saran produk
 };
 
 // ---------- Kolom tabel ----------
@@ -125,7 +129,7 @@ function row(it, { selectable = true, savedView = false } = {}) {
     <td class="prod">
       ${it.image ? `<img src="${esc(it.image)}" loading="lazy" alt="">` : '<div class="noimg"></div>'}
       <div><a href="${esc(it.url)}" target="_blank" title="${esc(it.name)}">${esc(it.name)}</a>
-      <div class="meta">${esc(it.shop)}${it.location ? ' · ' + esc(it.location) : ''} ${badges}</div></div>
+      <div class="meta">${esc(it.shop)}${it.location ? ' · ' + esc(it.location) : ''} ${badges}${wpMarks(it.itemId)}</div></div>
     </td>
     <td class="num">${priceTxt}</td>
     <td class="num"><span class="rate ${tier(it.rate)}" title="${esc(rateTitle)}">${pct(it.rate)}</span></td>
@@ -136,6 +140,7 @@ function row(it, { selectable = true, savedView = false } = {}) {
     <td class="num">${it.reviews.toLocaleString('id-ID')}</td>
     <td class="acts">
       <button data-copy="${it.itemId}" title="Salin link affiliate">🔗</button>
+      <button data-wp="${it.itemId}" title="Kirim ke WordPress">WP</button>
       ${savedView ? `<button data-unsave="${it.itemId}" title="Hapus dari simpanan">✕</button>` : `<button data-save="${it.itemId}" title="${isSaved ? 'Sudah disimpan' : 'Simpan'}" class="${isSaved ? 'on' : ''}">★</button>`}
     </td>
   </tr>`;
@@ -163,6 +168,8 @@ function render() {
   const nSel = [...state.sel].length;
   $('#copyLinks').disabled = !nSel;
   $('#saveSel').disabled = !nSel;
+  $('#queueSel').disabled = !nSel || !state.sites.length;
+  $('#queueSel').textContent = nSel ? `Kirim ${nSel} ke antrean WP` : 'Kirim ke antrean WP';
   $('#copyLinks').textContent = nSel ? `Salin ${nSel} link affiliate` : 'Salin link affiliate';
   $('#saveSel').textContent = nSel ? `Simpan ${nSel}` : 'Simpan';
   $('#selAll').checked = vis.length > 0 && vis.every((x) => state.sel.has(x.itemId));
@@ -300,11 +307,7 @@ function wire() {
     saveFilters(); render();
   });
 
-  document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
-    document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
-    $('#tab-hasil').classList.toggle('hidden', b.dataset.tab !== 'hasil');
-    $('#tab-simpan').classList.toggle('hidden', b.dataset.tab !== 'simpan');
-  }));
+  document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
   $('#tbl thead').addEventListener('click', (e) => {
     const th = e.target.closest('[data-col]');
@@ -335,6 +338,9 @@ function wire() {
     } else if (t.dataset.save) {
       const it = byId(t.dataset.save);
       if (it) { state.saved[it.itemId] = { ...it, savedAt: Date.now() }; await saveSaved(); render(); toast('Disimpan.'); }
+    } else if (t.dataset.wp) {
+      const it = byId(t.dataset.wp);
+      if (it) openWp(it);
     } else if (t.dataset.unsave) {
       delete state.saved[t.dataset.unsave]; await saveSaved(); render();
     }
@@ -362,6 +368,9 @@ function wire() {
   });
 
   $('#refreshSaved').addEventListener('click', refreshSaved);
+  $('#queueSel').addEventListener('click', () => queueSelected());
+  wireWp();
+  wireSaran();
   $('#copySaved').addEventListener('click', () => copyLinks(Object.values(state.saved)));
   $('#csvSaved').addEventListener('click', () => csv(Object.values(state.saved), `komisi-disimpan-${today()}.csv`));
   $('#clearSaved').addEventListener('click', async () => {
@@ -371,11 +380,314 @@ function wire() {
   });
 }
 
+// ---------- Tab ----------
+function showTab(name) {
+  document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x.dataset.tab === name));
+  for (const t of ['hasil', 'simpan', 'saran', 'wp']) $('#tab-' + t).classList.toggle('hidden', t !== name);
+}
+
+// ---------- WordPress: situs ----------
+function wpMarks(itemId) {
+  const m = state.wpMap[itemId];
+  if (!m) return '';
+  return Object.entries(m).map(([sid, kind]) => {
+    const s = state.sites.find((x) => x.id === sid);
+    const nm = s ? s.name.replace(/\.(com|id|net|org|co\.id)$/, '') : sid;
+    return kind === 'product'
+      ? `<span class="wpmark" title="Sudah jadi produk di ${esc(sid)}">✓ ${esc(nm)}</span>`
+      : `<span class="wpmark q" title="Ada di antrean ${esc(sid)}">⏳ ${esc(nm)}</span>`;
+  }).join('');
+}
+
+async function refreshMap(force) {
+  if (!state.sites.length) return;
+  try { state.wpMap = await productsMap(force); render(); } catch { /* abaikan */ }
+}
+
+function siteOptions(selId) {
+  if (!state.sites.length) return '<option value="">(belum ada situs)</option>';
+  return state.sites.map((s) => `<option value="${esc(s.id)}" ${s.id === selId ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
+}
+function defSiteId() {
+  const d = state.sites.find((s) => s.def) || state.sites[0];
+  return d ? d.id : '';
+}
+function fillSiteSelects() {
+  for (const el of document.querySelectorAll('select.wpsite')) {
+    const cur = el.value || defSiteId();
+    el.innerHTML = siteOptions(cur);
+    el.disabled = !state.sites.length;
+  }
+  $('#wpCount').textContent = state.sites.length;
+}
+const siteById = (id) => state.sites.find((s) => s.id === id) || null;
+
+async function loadSites() {
+  state.sites = await getSites();
+  fillSiteSelects();
+  renderWpTab();
+}
+
+function renderWpTab() {
+  const el = $('#wpList');
+  if (!state.sites.length) {
+    el.innerHTML = '<p class="muted">Belum ada situs. Tempel kode dari plugin di kolom sebelah kanan.</p>';
+    return;
+  }
+  el.innerHTML = state.sites.map((s) => `
+    <div class="site" data-site="${esc(s.id)}">
+      <div class="grow"><b>${esc(s.name)}</b> ${s.def ? '<span class="pill">bawaan</span>' : ''}
+        <div class="muted">Tag link: <code>${esc(s.tag || '(kosong)')}</code> · <span class="st" data-st="${esc(s.id)}">${s.info ? esc(s.info) : 'belum dites'}</span></div></div>
+      <button data-wpact="test">Tes</button>
+      ${s.def ? '' : '<button data-wpact="def">Jadikan bawaan</button>'}
+      <button data-wpact="open">Buka antrean ↗</button>
+      <button data-wpact="del" class="danger">Hapus</button>
+    </div>`).join('');
+}
+
+async function testSite(s) {
+  const st = document.querySelector(`[data-st="${CSS.escape(s.id)}"]`);
+  if (st) { st.className = 'st'; st.textContent = 'mengetes…'; }
+  try {
+    const granted = await chrome.permissions.request({ origins: [originOf(s)] });
+    if (!granted) throw new Error('Izin akses ke situs ditolak. Klik Tes lagi lalu pilih Izinkan.');
+    const r = await wpFetch(s, 'ping');
+    s.info = `terhubung · plugin ${r.version} · ${r.products} produk · ${r.queue} antrean`;
+    s.admin = r.admin;
+    if (r.tag !== undefined) s.tag = r.tag;
+    await saveSites(state.sites);
+    if (st) { st.className = 'st ok'; st.textContent = s.info; }
+    return true;
+  } catch (e) {
+    if (st) { st.className = 'st bad'; st.textContent = e.message; }
+    return false;
+  }
+}
+
+function wireWp() {
+  $('#wpAdd').addEventListener('click', async () => {
+    let s;
+    try { s = parsePairCode($('#wpCode').value); } catch (e) { return toast(e.message, true); }
+    // Minta izin dulu (harus langsung dari klik pengguna).
+    const granted = await chrome.permissions.request({ origins: [originOf(s)] }).catch(() => false);
+    if (!granted) return toast('Izin akses ke ' + s.name + ' ditolak. Klik Tambah situs lagi lalu pilih Izinkan.', true);
+    const i = state.sites.findIndex((x) => x.id === s.id);
+    if (i >= 0) state.sites[i] = { ...state.sites[i], ...s };
+    else state.sites.push({ ...s, def: !state.sites.length });
+    await saveSites(state.sites);
+    $('#wpCode').value = '';
+    fillSiteSelects(); renderWpTab(); render();
+    const ok = await testSite(state.sites.find((x) => x.id === s.id));
+    toast(ok ? `${s.name} terhubung.` : `${s.name} ditambahkan, tapi tes gagal. Lihat keterangannya.`, !ok);
+    if (ok) refreshMap(true);
+  });
+  $('#wpList').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-wpact]');
+    if (!b) return;
+    const s = siteById(b.closest('[data-site]').dataset.site);
+    if (!s) return;
+    const act = b.dataset.wpact;
+    if (act === 'test') { if (await testSite(s)) refreshMap(true); }
+    else if (act === 'def') { state.sites.forEach((x) => { x.def = x === s; }); await saveSites(state.sites); fillSiteSelects(); renderWpTab(); }
+    else if (act === 'open') chrome.tabs.create({ url: s.admin || new URL(s.url).origin + '/wp-admin/admin.php?page=shopee-auto-linker-ext' });
+    else if (act === 'del') {
+      if (!confirm(`Hapus ${s.name} dari ekstensi?`)) return;
+      state.sites = state.sites.filter((x) => x !== s);
+      if (state.sites.length && !state.sites.some((x) => x.def)) state.sites[0].def = true;
+      await saveSites(state.sites);
+      fillSiteSelects(); renderWpTab(); render();
+    }
+  });
+  $('#wpRefresh').addEventListener('click', async () => { await refreshMap(true); toast('Tanda produk diperbarui.'); });
+
+  // Dialog kirim satu produk
+  $('#wpForm').addEventListener('submit', (e) => { e.preventDefault(); sendOne('product'); });
+  $('#wpClose').addEventListener('click', () => $('#wpDlg').close());
+  $('#wpQueueOne').addEventListener('click', () => sendOne('queue'));
+}
+
+let dlgItem = null;
+function openWp(it) {
+  if (!state.sites.length) { showTab('wp'); return toast('Tambahkan situs WordPress dulu.', true); }
+  dlgItem = it;
+  $('#wpProd').innerHTML = `${it.image ? `<img src="${esc(it.image)}" alt="">` : '<div class="noimg"></div>'}<div><a href="${esc(it.url)}" target="_blank">${esc(it.name)}</a><div class="meta">${rupiah(it.price)} · komisi ${pct(it.rate)} (±${rupiah(it.komisi)})${wpMarks(it.itemId)}</div></div>`;
+  $('#wpName').value = shortName(it.name);
+  $('#wpMsg').className = 'wpmsg'; $('#wpMsg').innerHTML = '';
+  $('#wpSaveOne').disabled = $('#wpQueueOne').disabled = false;
+  $('#wpDlg').showModal();
+  $('#wpName').focus(); $('#wpName').select();
+}
+
+async function sendOne(mode) {
+  const it = dlgItem;
+  const site = siteById($('#wpDlgSite').value);
+  const name = $('#wpName').value.trim();
+  if (mode === 'product' && !name) { $('#wpName').focus(); return; }
+  const msg = $('#wpMsg');
+  msg.className = 'wpmsg'; msg.innerHTML = '<span class="spin"></span> Membuat link affiliate dan mengirim…';
+  $('#wpSaveOne').disabled = $('#wpQueueOne').disabled = true;
+  try {
+    const r = await sendToWp(site, mode, [{ ...it, keywords: name }]);
+    const x = r.results[0];
+    if (!x || !x.ok) throw new Error((x && x.error) || 'Gagal.');
+    msg.className = 'wpmsg ok';
+    msg.innerHTML = mode === 'queue'
+      ? `Masuk antrean ${esc(site.name)}. <a href="${esc(r.admin)}" target="_blank">Buka antrean ↗</a>`
+      : `${x.status === 'updated' ? 'Diperbarui' : 'Disimpan'}: <b>${esc(x.name)}</b> di ${esc(site.name)} · <code>${esc(x.link)}</code> · <a href="${esc(x.edit)}" target="_blank">detail ↗</a>${r.linkTagged ? '' : ' (tanpa tag: short link gagal)'}`;
+    state.wpMap = await productsMap(false);
+    render();
+  } catch (e) {
+    msg.className = 'wpmsg bad'; msg.textContent = e.message;
+  } finally {
+    $('#wpSaveOne').disabled = $('#wpQueueOne').disabled = false;
+  }
+}
+
+async function queueSelected() {
+  const items = state.items.filter((x) => state.sel.has(x.itemId));
+  const site = siteById($('#wpSite').value);
+  if (!items.length || !site) return;
+  status(`<span class="spin"></span> Membuat ${items.length} link & mengirim ke ${esc(site.name)}…`);
+  try {
+    const r = await sendToWp(site, 'queue', items);
+    const s = r.summary || {};
+    const fail = r.results.filter((x) => !x.ok).length;
+    status(`Antrean ${esc(site.name)}: ${s.added || 0} baru, ${s.updated || 0} diperbarui${s.exists ? `, ${s.exists} sudah jadi produk` : ''}${fail ? `, ${fail} gagal` : ''}. <a href="${esc(r.admin)}" target="_blank">Buka antrean ↗</a>`);
+    state.sel.clear();
+    state.wpMap = await productsMap(false);
+    render();
+  } catch (e) {
+    status('');
+    toast(e.message, true);
+  }
+}
+
+// ---------- Saran Produk ----------
+const tokens = (s) => String(s || '').toLowerCase().split(/[^\p{L}\p{N}+]+/u).filter((w) => w.length > 0);
+function matchScore(name, title) {
+  const want = tokens(name);
+  const have = new Set(tokens(title));
+  if (!want.length) return 0;
+  return want.filter((w) => have.has(w)).length / want.length;
+}
+
+function renderSaran() {
+  const el = $('#sgList');
+  if (!state.sg.length) { el.innerHTML = ''; return; }
+  el.innerHTML = state.sg.map((g, i) => {
+    const posts = (g.posts || []).slice(0, 3).map((p) => `<a href="${esc(p.u)}" target="_blank">${esc(p.t)}</a>`).join(' · ');
+    let cands = '';
+    if (g.loading) cands = '<div class="sg-note"><span class="spin"></span> Mencari di Penawaran Produk…</div>';
+    else if (g.error) cands = `<div class="sg-note" style="color:#b91c1c">${esc(g.error)}</div>`;
+    else if (g.cands) {
+      cands = g.cands.length ? `${g.loose ? '<div class="sg-note">Tidak ada judul yang memuat semua kata nama ini. Ditampilkan hasil terdekat, periksa baik-baik.</div>' : ''}
+        <table><tbody>${g.cands.map((it) => `<tr>
+          <td class="prod">${it.image ? `<img src="${esc(it.image)}" loading="lazy" alt="">` : '<div class="noimg"></div>'}<div><a href="${esc(it.url)}" target="_blank" title="${esc(it.name)}">${esc(it.name)}</a><div class="meta">${esc(it.shop)} ${it.mall ? '<span class="tag mall">Mall</span>' : it.star ? '<span class="tag star">Star</span>' : ''}${wpMarks(it.itemId)}</div></div></td>
+          <td class="num">${rupiah(it.price)}</td>
+          <td class="num"><span class="rate ${tier(it.rate)}">${pct(it.rate)}</span></td>
+          <td class="num strong">${rupiah(it.komisi)}</td>
+          <td class="num">${it.sold.toLocaleString('id-ID')} terjual</td>
+          <td class="num">${it.rating ? '★' + it.rating.toString().replace('.', ',') : ''}</td>
+          <td class="acts"><button class="primary" data-sguse="${i}:${it.itemId}">Pakai ini</button></td>
+        </tr>`).join('')}</tbody></table>` : '<div class="sg-note">Tidak ditemukan di Penawaran Produk. Coba nama lain lewat tab Hasil riset.</div>';
+    }
+    return `<div class="sg ${g.done ? 'done' : ''}" data-sg="${i}">
+      <div class="sg-head">
+        <b>${esc(g.name)}</b>${g.category ? ` <span class="pill">${esc(g.category)}</span>` : ''}
+        <span class="grow sg-meta">disebut ${g.count}× di ${g.n_posts} artikel${(g.variants || []).length > 1 ? ' · variasi: ' + esc(g.variants.slice(1).join(', ')) : ''}</span>
+        ${g.done ? `<span class="wpmark">✓ ${esc(g.done)}</span>` : `<button data-sgfind="${i}">Cari di Shopee</button><button data-sgign="${i}" title="Jangan sarankan lagi">Abaikan</button>`}
+      </div>
+      ${posts ? `<div class="sg-meta">${posts}</div>` : ''}
+      ${g.done ? '' : `<div class="sg-cands">${cands}</div>`}
+    </div>`;
+  }).join('');
+}
+
+async function loadSaran() {
+  const site = siteById($('#sgSite').value);
+  if (!site) { showTab('wp'); return toast('Tambahkan situs WordPress dulu.', true); }
+  $('#sgInfo').innerHTML = '<span class="spin"></span> Memuat saran dari ' + esc(site.name) + ($('#sgRescan').checked ? ' (memindai artikel, bisa ±1 menit)…' : '…');
+  $('#sgLoad').disabled = true;
+  try {
+    const r = await wpFetch(site, 'suggestions', { query: $('#sgRescan').checked ? { rescan: 1 } : undefined });
+    state.sg = (r.items || []).map((x) => ({ ...x }));
+    state.sgSite = site.id;
+    $('#sgInfo').innerHTML = `<b>${state.sg.length}</b> saran dari ${esc(site.name)} · pemindaian ${esc(r.time || '-')} atas ${r.posts} artikel${r.ai ? ' · sudah dirapikan AI' : ''}.`;
+    $('#sgRescan').checked = false;
+    renderSaran();
+  } catch (e) {
+    $('#sgInfo').textContent = '';
+    toast(e.message, true);
+  } finally { $('#sgLoad').disabled = false; }
+}
+
+async function findSaran(i) {
+  const g = state.sg[i];
+  g.loading = true; g.error = ''; renderSaran();
+  try {
+    const { items } = await listOffers({ keyword: g.name, sort: parseInt($('#sgSort').value, 10) || 1, offset: 0, limit: 50 });
+    const scored = items.map((it) => ({ it, s: matchScore(g.name, it.name) }));
+    let pick = scored.filter((x) => x.s >= 0.99).map((x) => x.it);
+    g.loose = false;
+    if (!pick.length) { pick = scored.filter((x) => x.s >= 0.6).sort((a, b) => b.s - a.s).map((x) => x.it); g.loose = pick.length > 0; }
+    g.cands = pick.sort((a, b) => (b.komisi * Math.log10(10 + b.sold)) - (a.komisi * Math.log10(10 + a.sold))).slice(0, 8);
+  } catch (e) {
+    g.error = e.message;
+  } finally {
+    g.loading = false; renderSaran();
+  }
+}
+
+async function useSaran(i, itemId) {
+  const g = state.sg[i];
+  const it = (g.cands || []).find((x) => x.itemId === itemId);
+  const site = siteById(state.sgSite);
+  if (!it || !site) return;
+  const btn = document.querySelector(`[data-sguse="${i}:${itemId}"]`);
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span>'; }
+  try {
+    const kw = [...new Set([g.name, ...(g.variants || [])])].join(' | ');
+    const r = await sendToWp(site, 'product', [{ ...it, keywords: kw }]);
+    const x = r.results[0];
+    if (!x || !x.ok) throw new Error((x && x.error) || 'Gagal.');
+    g.done = `${site.name}: ${x.name}`;
+    toast(`${x.name} disimpan di ${site.name} dengan link ${x.link}. Artikel yang menyebutnya otomatis ter-link.`);
+    renderSaran();
+  } catch (e) {
+    toast(e.message, true);
+    if (btn) { btn.disabled = false; btn.textContent = 'Pakai ini'; }
+  }
+}
+
+async function ignoreSaran(i) {
+  const g = state.sg[i];
+  const site = siteById(state.sgSite);
+  try {
+    await wpFetch(site, 'suggestions/ignore', { method: 'POST', body: { key: g.key } });
+    state.sg.splice(i, 1);
+    renderSaran();
+  } catch (e) { toast(e.message, true); }
+}
+
+function wireSaran() {
+  $('#sgLoad').addEventListener('click', loadSaran);
+  $('#sgList').addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.dataset.sgfind) findSaran(+t.dataset.sgfind);
+    else if (t.dataset.sgign) ignoreSaran(+t.dataset.sgign);
+    else if (t.dataset.sguse) { const [i, id] = t.dataset.sguse.split(':'); useSaran(+i, id); }
+  });
+}
+
 // ---------- Mulai ----------
 (async () => {
   await load();
   wire();
+  await loadSites();
   render();
+  refreshMap(false);
+  if (location.hash === '#wp') { showTab('wp'); history.replaceState(null, '', location.pathname); }
   const m = location.hash.match(/q=([^&]+)/);
   if (m) {
     const kw = decodeURIComponent(m[1]);

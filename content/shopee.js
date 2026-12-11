@@ -7,6 +7,9 @@
   const results = new Map(); // itemId -> hasil cek
   const names = new Map(); // itemId -> nama produk
   let minRate = 0;
+  let sites = null; // situs WordPress (tanpa kunci)
+  let wpMap = {}; // itemId -> { siteId: 'product' | 'queue' }
+  let wp = { itemId: '', name: '', siteId: '', msg: '', bad: false, busy: false };
 
   const send = (msg) => new Promise((resolve) => {
     try {
@@ -51,7 +54,155 @@
       `<span class="ck-rp">±${rp(it.komisi)}</span>` +
       (it.xtra ? '<span class="ck-tag" title="Komisi XTRA dari seller">XTRA</span>' : '') +
       (it.freeSample ? '<span class="ck-tag ck-tag2" title="Sampel gratis tersedia">Sampel</span>' : '') +
-      `<button class="ck-btn ck-sm" data-act="copy" title="Salin link affiliate">🔗</button>`;
+      `<button class="ck-btn ck-sm" data-act="copy" title="Salin link affiliate">🔗</button>` +
+      (sites && sites.length ? `<button class="ck-btn ck-sm" data-act="wpq" title="Masukkan antrean WordPress (${esc(defSite().name)})">+WP</button>` : '') +
+      wpMarks(it.itemId);
+  }
+
+  // ---------- WordPress ----------
+  function defSite() { return (sites || []).find((x) => x.def) || (sites || [])[0] || { id: '', name: '' }; }
+  function shortSite(id) { return String(id).replace(/\.(com|id|net|org|co\.id)$/, ''); }
+  function wpMarks(itemId) {
+    const m = wpMap[itemId];
+    if (!m) return '';
+    return Object.entries(m).map(([sid, k]) => `<span class="ck-wpm${k === 'queue' ? ' ck-wpq' : ''}" title="${k === 'queue' ? 'Di antrean' : 'Sudah jadi produk di'} ${esc(sid)}">${k === 'queue' ? '⏳' : '✓'} ${esc(shortSite(sid))}</span>`).join('');
+  }
+  function shortName(title) {
+    let t = String(title || '').replace(/[\[(【][^\])】]*[\])】]/g, ' ');
+    t = t.split(/\s[|\/\-–—,]\s|[|,]/)[0];
+    t = t.replace(/[^\p{L}\p{N}+.\-\/ ]/gu, ' ').replace(/\s+/g, ' ').trim();
+    return t.split(' ').slice(0, 6).join(' ');
+  }
+  async function loadWp(force) {
+    const r = await send({ type: 'wpSites' });
+    sites = r.ok ? r.data : [];
+    if (sites.length) {
+      const m = await send({ type: 'wpMap', force: !!force });
+      if (m.ok) wpMap = m.data || {};
+    }
+    renderAll();
+  }
+
+  // Detail listing dari halaman produk (sama seperti bookmarklet di plugin).
+  function scrapeDetail() {
+    const d = { title: '', price: '', image: '', description: '', specs: '' };
+    try {
+      document.querySelectorAll('script[type="application/ld+json"]').forEach((s) => {
+        const j = JSON.parse(s.textContent);
+        (Array.isArray(j) ? j : [j]).forEach((o) => {
+          if (!o || o['@type'] !== 'Product') return;
+          d.title = o.name || d.title;
+          d.description = o.description || d.description;
+          const im = Array.isArray(o.image) ? o.image[0] : o.image;
+          d.image = im || d.image;
+          const f = Array.isArray(o.offers) ? o.offers[0] : (o.offers || {});
+          d.price = String(f.price || f.lowPrice || d.price || '');
+        });
+      });
+    } catch { /* abaikan */ }
+    const h = document.querySelector('h1');
+    if (h && !d.title) d.title = h.innerText.trim();
+    if (!d.image) { const og = document.querySelector('meta[property="og:image"]'); if (og) d.image = og.content; }
+    const sec = (t) => {
+      for (const e of document.querySelectorAll('h1,h2,h3,h4,div,span,section')) {
+        if (e.childElementCount !== 0 || e.textContent.trim().toLowerCase() !== t) continue;
+        let n = e;
+        for (let u = 0; u < 3 && n; u++) {
+          let x = '';
+          for (let sib = n.nextElementSibling; sib; sib = sib.nextElementSibling) if (sib.tagName !== 'SCRIPT') x += sib.innerText + '\n';
+          x = x.trim();
+          if (x.length > 3) return x;
+          n = n.parentElement;
+        }
+      }
+      return '';
+    };
+    const de = sec('deskripsi produk');
+    if (de.length > d.description.length) d.description = de;
+    d.specs = sec('spesifikasi produk');
+    if (!d.price) { const mm = document.body.innerText.match(/Rp ?[0-9][0-9.]{3,}/); if (mm) d.price = mm[0]; }
+    if (/^\d+(\.\d+)?$/.test(d.price)) d.price = rp(Number(d.price));
+    d.description = d.description.slice(0, 6000);
+    d.specs = d.specs.slice(0, 3000);
+    return d;
+  }
+
+  function productItem() {
+    const ids = idsFromHref(location.pathname);
+    const r = results.get(ids.itemId);
+    const d = scrapeDetail();
+    const base = r && r.found ? { ...r.item } : {
+      itemId: ids.itemId, shopId: ids.shopId, name: d.title,
+      url: `https://shopee.co.id/product/${ids.shopId}/${ids.itemId}`,
+      image: d.image, priceText: d.price
+    };
+    if (!base.image) base.image = d.image;
+    base.description = d.description;
+    base.specs = d.specs;
+    if (!base.price) base.priceText = d.price;
+    return base;
+  }
+
+  async function wpSend(mode, item, siteId) {
+    const r = await send({ type: 'wpSend', mode, siteId, items: [item] });
+    if (!r.ok) throw new Error(r.error);
+    const x = r.data.results[0];
+    if (!x || !x.ok) throw new Error((x && x.error) || 'Gagal.');
+    const m = (wpMap[item.itemId] ||= {});
+    const sid = siteId || defSite().id;
+    if (mode === 'product' || !m[sid]) m[sid] = mode;
+    return { r: r.data, x };
+  }
+
+  async function queueCard(itemId) {
+    const r = results.get(itemId);
+    if (!r || !r.found) return;
+    toast('Mengirim ke antrean ' + defSite().name + '…');
+    try {
+      await wpSend('queue', r.item, defSite().id);
+      toast('Masuk antrean ' + defSite().name + '. Beri nama di WordPress: Shopee Linker → Cari Komisi.');
+    } catch (e) { toast(e.message, true); }
+    renderAll();
+  }
+
+  function wpSection(id) {
+    if (!sites) return '';
+    if (!sites.length) return `<div class="ck-wp"><div class="ck-sub">Kirim ke WordPress</div><div class="ck-note">Belum ada situs terhubung. <a href="#" data-act="wpsetup">Hubungkan situs</a></div></div>`;
+    if (wp.itemId !== id) {
+      const h = document.querySelector('h1');
+      wp = { itemId: id, name: shortName(names.get(id) || (h && h.innerText) || ''), siteId: defSite().id, msg: '', bad: false, busy: false };
+    }
+    return `<div class="ck-wp">
+      <div class="ck-sub">Kirim ke WordPress ${wpMarks(id)}</div>
+      <select class="ck-wpsite">${sites.map((x) => `<option value="${esc(x.id)}" ${x.id === wp.siteId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+      <input class="ck-wpname" value="${esc(wp.name)}" placeholder="Nama produk | variasi">
+      <div class="ck-row" style="margin:6px 0 0">
+        <button class="ck-btn" data-act="wpsave" ${wp.busy ? 'disabled' : ''}>${wp.busy ? 'Mengirim…' : 'Simpan produk'}</button>
+        <button class="ck-btn ck-sm" data-act="wpqueue" ${wp.busy ? 'disabled' : ''}>Antrean</button>
+      </div>
+      ${wp.msg ? `<div class="ck-note ${wp.bad ? 'ck-err' : 'ck-ok'}">${wp.msg}</div>` : '<div class="ck-note">Link affiliate dibuat otomatis dengan tag situs. Detail listing (spesifikasi, deskripsi, gambar) ikut terkirim.</div>'}
+    </div>`;
+  }
+
+  async function wpFromPanel(mode) {
+    if (wp.busy) return;
+    if (mode === 'product' && !wp.name.trim()) { wp.msg = 'Isi nama produk dulu.'; wp.bad = true; return renderPanel(); }
+    const ae = document.activeElement;
+    if (ae && panel.contains(ae)) ae.blur(); // supaya panel boleh dirender ulang
+    wp.busy = true; wp.msg = ''; renderPanel();
+    const site = sites.find((x) => x.id === wp.siteId) || defSite();
+    try {
+      const item = { ...productItem(), keywords: wp.name.trim() };
+      const { r, x } = await wpSend(mode, item, site.id);
+      wp.bad = false;
+      wp.msg = mode === 'queue'
+        ? `Masuk antrean ${esc(site.name)}. <a href="${esc(r.admin)}" target="_blank">Buka ↗</a>`
+        : `${x.status === 'updated' ? 'Diperbarui' : 'Disimpan'}: <b>${esc(x.name)}</b> · ${esc(x.link)} · <a href="${esc(x.edit)}" target="_blank">detail ↗</a>`;
+    } catch (e) {
+      wp.bad = true; wp.msg = esc(e.message);
+    }
+    wp.busy = false;
+    renderAll();
   }
 
   function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
@@ -108,6 +259,10 @@
     else if (act === 'recheck' && id) check(id, true);
     else if (act === 'copy' && id) copyLink(id);
     else if (act === 'all') checkAll();
+    else if (act === 'wpq' && id) queueCard(id);
+    else if (act === 'wpsave') wpFromPanel('product');
+    else if (act === 'wpqueue') wpFromPanel('queue');
+    else if (act === 'wpsetup') send({ type: 'openApp', hash: '#wp' });
     else if (act === 'stop') { stopAll = true; renderPanel(); }
     else if (act === 'open') {
       const q = new URLSearchParams(location.search).get('keyword') || '';
@@ -173,8 +328,11 @@
       panel = document.createElement('div');
       panel.className = 'ck-panel';
       document.documentElement.appendChild(panel);
+      panel.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.ck-wpname')) { e.preventDefault(); wpFromPanel('product'); } });
       panel.addEventListener('input', (e) => {
         if (e.target.matches('.ck-min')) { minRate = parseFloat(e.target.value) || 0; document.querySelectorAll('.ck-badge').forEach(renderBadge); }
+        else if (e.target.matches('.ck-wpname')) wp.name = e.target.value;
+        else if (e.target.matches('.ck-wpsite')) wp.siteId = e.target.value;
       });
     }
     if (isProductPage()) return renderProductPanel();
@@ -204,6 +362,8 @@
   }
 
   function renderProductPanel() {
+    const ae = document.activeElement;
+    if (ae && panel.contains(ae) && /^(INPUT|SELECT)$/.test(ae.tagName)) return; // jangan ganggu yang sedang mengetik
     const ids = idsFromHref(location.pathname);
     const id = ids.itemId;
     if (!names.has(id)) {
@@ -233,7 +393,7 @@
     }
     panel.innerHTML = `
       <div class="ck-head" data-act="fold"><b>💰 Cari Komisi</b><span>${panelFolded ? '▸' : '▾'}</span></div>
-      ${panelFolded ? '' : `<div class="ck-body" data-item="${id}">${body}</div>`}`;
+      ${panelFolded ? '' : `<div class="ck-body" data-item="${id}">${body}${wpSection(id)}</div>`}`;
     if (!r) peek([id]);
   }
 
@@ -263,4 +423,5 @@
   mo.observe(document.body, { childList: true, subtree: true });
   scanCards();
   renderPanel();
+  loadWp(false);
 })();

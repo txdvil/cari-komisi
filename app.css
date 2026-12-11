@@ -72,3 +72,44 @@ tr.sel td{background:#fff3ee}
 .toast.bad{background:#b91c1c}
 .spin{display:inline-block;width:12px;height:12px;border:2px solid #ffd2c4;border-top-color:var(--or);border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px;margin-right:4px}
 @keyframes sp{to{transform:rotate(360deg)}}
+
+.wpgroup{display:inline-flex;gap:0}
+.wpgroup select{border-radius:6px 0 0 6px;border-right:none;max-width:150px}
+.wpgroup button{border-radius:0 6px 6px 0}
+.wpmark{display:inline-block;font-size:10px;font-weight:700;border-radius:3px;padding:0 5px;margin-left:4px;background:#ecfdf3;color:#067647;border:1px solid #abefc6}
+.wpmark.q{background:#fffaeb;color:#b54708;border-color:#fedf89}
+.card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.card h3{margin:0 0 10px}
+.wpgrid{display:grid;grid-template-columns:1.3fr 1fr;gap:16px;align-items:start}
+@media(max-width:900px){.wpgrid{grid-template-columns:1fr}}
+.muted{color:var(--mu);font-size:13px}
+textarea{font:12px/1.4 ui-monospace,monospace;width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;margin-bottom:8px}
+.site{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #f0f0f2;flex-wrap:wrap}
+.site b{font-size:15px}
+.site .grow{flex:1;min-width:200px}
+.site .st{font-size:12px}
+.site .st.ok{color:#067647}.site .st.bad{color:#b91c1c}
+.pill{font-size:11px;background:#fff1ec;color:var(--or);border-radius:9px;padding:1px 7px;font-weight:600}
+button.link{border:none;background:none;padding:0;color:var(--or);text-decoration:underline}
+dialog{border:none;border-radius:10px;padding:18px 20px;width:min(560px,92vw);box-shadow:0 20px 60px rgba(0,0,0,.25)}
+dialog::backdrop{background:rgba(0,0,0,.35)}
+dialog h3{margin:0 0 10px}
+dialog label{display:block;margin:10px 0 2px;font-weight:600;font-size:13px}
+dialog input,dialog select{width:100%;margin-top:4px}
+dialog .prod{max-width:none;min-width:0}
+.dlgbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.wpmsg{margin-top:10px;font-size:13px}
+.wpmsg.ok{color:#067647}.wpmsg.bad{color:#b91c1c}
+.wpmsg a{color:var(--or)}
+.sglist{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.sg{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+.sg.done{opacity:.55}
+.sg-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sg-head b{font-size:15px}
+.sg-head .grow{flex:1}
+.sg-meta{font-size:12px;color:var(--mu)}
+.sg-meta a{color:var(--mu)}
+.sg-cands{margin-top:8px}
+.sg-cands table{min-width:760px}
+.sg-cands .prod{min-width:280px}
+.sg-note{font-size:12px;color:var(--mu);margin:6px 0}

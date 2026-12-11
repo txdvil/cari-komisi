@@ -15,6 +15,24 @@
   Di halaman produk, panel menampilkan detail komisi dan tombol salin link.
 - Hasil cek disimpan 6 jam supaya tidak bolak-balik meminta data ke Shopee.
 
+## Kirim ke WordPress (plugin Shopee Linker 1.10.0+)
+**Hubungkan situs (sekali):** di WordPress buka **Shopee Linker → Cari Komisi**, klik **Salin kode**. Di ekstensi buka tab
+**WordPress**, tempel kode, klik **Tambah situs**, lalu pilih **Izinkan** saat Chrome meminta akses ke situs itu.
+Ulangi untuk gwigwi.com, ryokotomo.com, dan todaykpop.com. Pilih satu sebagai **bawaan**.
+
+Link affiliate dibuat otomatis (short link resmi) dengan **Tag ke 1** sesuai situs, misalnya `gwigwiweb`.
+
+- **Tabel riset**: tombol **WP** di tiap baris → isi nama produk → **Simpan jadi produk** (Enter) atau **Masukkan antrean**.
+  Centang banyak produk lalu **Kirim ke antrean WP**; namanya diisi nanti di WordPress (Shopee Linker → Cari Komisi).
+- **Halaman produk shopee.co.id**: panel kanan bawah punya bagian **Kirim ke WordPress**. Judul, harga, gambar,
+  spesifikasi, dan deskripsi listing ikut terkirim ke Detail Produk (dipakai generator artikel AI).
+- **Hasil pencarian shopee.co.id**: setelah dicek komisinya, tombol **+WP** di kartu langsung memasukkan produk ke antrean situs bawaan.
+- **Tab Saran Produk**: pilih situs → **Muat saran**. Muncul nama produk yang sering disebut di artikel tapi belum punya link.
+  **Cari di Shopee** menampilkan listing yang cocok, diurutkan dari komisi terbaik. **Pakai ini** langsung menyimpannya
+  sebagai produk, dan artikel lama otomatis ter-link. **Abaikan** = tidak disarankan lagi.
+- Tanda **✓ gwigwi** = listing sudah jadi produk di situs itu, **⏳** = masih di antrean.
+- Listing yang sudah pernah dikirim dikenali dari ID-nya: link lamanya diganti dan nama baru ditambahkan sebagai variasi.
+
 ## Catatan
 - Data diambil dari menu **Penawaran Produk** di dashboard affiliate memakai login Anda, bukan Open API.
   Shopee membatasi 50 produk per halaman dan 500 produk per kata kunci.

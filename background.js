@@ -1,4 +1,5 @@
 import { checkItem, listOffers, shortLinks, AffError } from './lib/aff.js';
+import { getSite, publicSites, productsMap, sendToWp, WpError } from './lib/wp.js';
 
 const CACHE_MS = 6 * 60 * 60 * 1000; // 6 jam
 const GAP_MS = 500; // jeda antar pengecekan
@@ -55,6 +56,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, send) => {
           return send({ ok: true, data: await listOffers(msg) });
         case 'shortLinks':
           return send({ ok: true, data: await shortLinks(msg.urls, msg.subIds || []) });
+        case 'wpSites':
+          return send({ ok: true, data: await publicSites() });
+        case 'wpMap':
+          return send({ ok: true, data: await productsMap(!!msg.force) });
+        case 'wpSend': {
+          const site = await getSite(msg.siteId);
+          return send({ ok: true, data: await sendToWp(site, msg.mode === 'queue' ? 'queue' : 'product', msg.items || []) });
+        }
         case 'openApp':
           openApp(msg.hash || '');
           return send({ ok: true });
@@ -62,7 +71,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, send) => {
           return send({ ok: false, error: 'Perintah tidak dikenal' });
       }
     } catch (e) {
-      send({ ok: false, error: e.message || String(e), code: e instanceof AffError ? e.code : 'error' });
+      send({ ok: false, error: e.message || String(e), code: e instanceof AffError || e instanceof WpError ? e.code : 'error' });
     }
   })();
   return true;

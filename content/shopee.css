@@ -33,3 +33,11 @@
 .ck-note a{color:#ee4d2d}
 .ck-toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:8px;z-index:2147483001;font:13px system-ui,sans-serif;max-width:80vw;word-break:break-all}
 .ck-toast-bad{background:#b91c1c}
+
+.ck-wp{margin-top:10px;padding-top:8px;border-top:1px dashed #f1c3b2}
+.ck-wp select,.ck-wp input{width:100%;box-sizing:border-box;margin:3px 0;padding:4px 6px;border:1px solid #ddd;border-radius:4px;font:12px system-ui,sans-serif;background:#fff;color:#222}
+.ck-btn[disabled]{opacity:.5;cursor:default}
+.ck-ok{color:#067647}
+.ck-ok a,.ck-wp a{color:#ee4d2d}
+.ck-wpm{font-size:10px;font-weight:700;border-radius:3px;padding:0 4px;background:#ecfdf3;color:#067647;border:1px solid #abefc6;font-weight:600}
+.ck-wpq{background:#fffaeb;color:#b54708;border-color:#fedf89}
