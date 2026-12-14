@@ -1,5 +1,5 @@
 import { checkItem, listOffers, shortLinks, AffError } from './lib/aff.js';
-import { getSite, publicSites, productsMap, sendToWp, WpError } from './lib/wp.js';
+import { getSite, publicSites, productsMap, sendToWp, sendToSites, getPick, setPick, sitesByIds, WpError } from './lib/wp.js';
 
 const CACHE_MS = 6 * 60 * 60 * 1000; // 6 jam
 const GAP_MS = 500; // jeda antar pengecekan
@@ -64,6 +64,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, send) => {
           const site = await getSite(msg.siteId);
           return send({ ok: true, data: await sendToWp(site, msg.mode === 'queue' ? 'queue' : 'product', msg.items || []) });
         }
+        case 'wpSendMany': {
+          const ids = Array.isArray(msg.siteIds) && msg.siteIds.length ? msg.siteIds : await getPick();
+          if (Array.isArray(msg.siteIds) && msg.siteIds.length) await setPick(msg.siteIds);
+          const sites = await sitesByIds(ids);
+          if (!sites.length) throw new WpError('Belum ada situs WordPress dipilih.', 'nosite');
+          return send({ ok: true, data: await sendToSites(sites, msg.mode === 'queue' ? 'queue' : 'product', msg.items || []) });
+        }
+        case 'wpPick':
+          return send({ ok: true, data: await getPick() });
         case 'openApp':
           openApp(msg.hash || '');
           return send({ ok: true });

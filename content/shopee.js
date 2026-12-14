@@ -9,7 +9,8 @@
   let minRate = 0;
   let sites = null; // situs WordPress (tanpa kunci)
   let wpMap = {}; // itemId -> { siteId: 'product' | 'queue' }
-  let wp = { itemId: '', name: '', siteId: '', msg: '', bad: false, busy: false };
+  let wp = { itemId: '', name: '', msg: '', bad: false, busy: false };
+  let pick = []; // situs tujuan yang dicentang (disimpan bersama halaman riset)
 
   const send = (msg) => new Promise((resolve) => {
     try {
@@ -55,7 +56,7 @@
       (it.xtra ? '<span class="ck-tag" title="Komisi XTRA dari seller">XTRA</span>' : '') +
       (it.freeSample ? '<span class="ck-tag ck-tag2" title="Sampel gratis tersedia">Sampel</span>' : '') +
       `<button class="ck-btn ck-sm" data-act="copy" title="Salin link affiliate">🔗</button>` +
-      (sites && sites.length ? `<button class="ck-btn ck-sm" data-act="wpq" title="Masukkan antrean WordPress (${esc(defSite().name)})">+WP</button>` : '') +
+      (sites && sites.length ? `<button class="ck-btn ck-sm" data-act="wpq" title="Masukkan antrean WordPress (situs yang dicentang di panel)">+WP</button>` : '') +
       wpMarks(it.itemId);
   }
 
@@ -76,6 +77,8 @@
   async function loadWp(force) {
     const r = await send({ type: 'wpSites' });
     sites = r.ok ? r.data : [];
+    const pk = await send({ type: 'wpPick' });
+    pick = pk.ok ? pk.data : [];
     if (sites.length) {
       const m = await send({ type: 'wpMap', force: !!force });
       if (m.ok) wpMap = m.data || {};
@@ -143,24 +146,37 @@
     return base;
   }
 
-  async function wpSend(mode, item, siteId) {
-    const r = await send({ type: 'wpSend', mode, siteId, items: [item] });
+  // Kirim ke beberapa situs. Hasil: [{site, ok, error?, x?, admin?}]
+  async function wpSend(mode, item, siteIds) {
+    const r = await send({ type: 'wpSendMany', mode, siteIds, items: [item] });
     if (!r.ok) throw new Error(r.error);
-    const x = r.data.results[0];
-    if (!x || !x.ok) throw new Error((x && x.error) || 'Gagal.');
-    const m = (wpMap[item.itemId] ||= {});
-    const sid = siteId || defSite().id;
-    if (mode === 'product' || !m[sid]) m[sid] = mode;
-    return { r: r.data, x };
+    return r.data.map((res) => {
+      const x = res.ok ? res.data.results[0] : null;
+      const ok = res.ok && x && x.ok;
+      if (ok) {
+        const m = (wpMap[item.itemId] ||= {});
+        if (mode === 'product' || !m[res.siteId]) m[res.siteId] = mode;
+      }
+      return { site: res.site, ok, error: res.ok ? (x && x.error) || '' : res.error, x, admin: res.ok ? res.data.admin : '' };
+    });
+  }
+  function wpResultHtml(list, mode) {
+    return list.map((r) => r.ok
+      ? (mode === 'queue'
+        ? `✓ ${esc(r.site)}: masuk antrean · <a href="${esc(r.admin)}" target="_blank">buka ↗</a>`
+        : `✓ ${esc(r.site)}: ${r.x.status === 'updated' ? 'diperbarui' : 'disimpan'} <b>${esc(r.x.name)}</b> · <a href="${esc(r.x.edit)}" target="_blank">detail ↗</a>`)
+      : `<span class="ck-err">✗ ${esc(r.site)}: ${esc(r.error || 'gagal')}</span>`).join('<br>');
   }
 
   async function queueCard(itemId) {
     const r = results.get(itemId);
     if (!r || !r.found) return;
-    toast('Mengirim ke antrean ' + defSite().name + '…');
+    const names = sites.filter((x) => pick.includes(x.id)).map((x) => x.name).join(', ') || defSite().name;
+    toast('Mengirim ke antrean ' + names + '…');
     try {
-      await wpSend('queue', r.item, defSite().id);
-      toast('Masuk antrean ' + defSite().name + '. Beri nama di WordPress: Shopee Linker → Cari Komisi.');
+      const res = await wpSend('queue', r.item, pick);
+      const bad = res.filter((x) => !x.ok);
+      toast(bad.length ? bad.map((x) => x.site + ': ' + x.error).join(' · ') : 'Masuk antrean ' + names + '. Beri nama di WordPress: Shopee Linker → Cari Komisi.', !!bad.length);
     } catch (e) { toast(e.message, true); }
     renderAll();
   }
@@ -170,11 +186,11 @@
     if (!sites.length) return `<div class="ck-wp"><div class="ck-sub">Kirim ke WordPress</div><div class="ck-note">Belum ada situs terhubung. <a href="#" data-act="wpsetup">Hubungkan situs</a></div></div>`;
     if (wp.itemId !== id) {
       const h = document.querySelector('h1');
-      wp = { itemId: id, name: shortName(names.get(id) || (h && h.innerText) || ''), siteId: defSite().id, msg: '', bad: false, busy: false };
+      wp = { itemId: id, name: shortName(names.get(id) || (h && h.innerText) || ''), msg: '', bad: false, busy: false };
     }
     return `<div class="ck-wp">
       <div class="ck-sub">Kirim ke WordPress ${wpMarks(id)}</div>
-      <select class="ck-wpsite">${sites.map((x) => `<option value="${esc(x.id)}" ${x.id === wp.siteId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+      <div class="ck-picks">${sites.map((x) => `<label class="ck-pick"><input type="checkbox" class="ck-wpsite" value="${esc(x.id)}" ${pick.includes(x.id) ? 'checked' : ''}> ${esc(shortSite(x.id))}</label>`).join('')}</div>
       <input class="ck-wpname" value="${esc(wp.name)}" placeholder="Nama produk | variasi">
       <div class="ck-row" style="margin:6px 0 0">
         <button class="ck-btn" data-act="wpsave" ${wp.busy ? 'disabled' : ''}>${wp.busy ? 'Mengirim…' : 'Simpan produk'}</button>
@@ -187,17 +203,15 @@
   async function wpFromPanel(mode) {
     if (wp.busy) return;
     if (mode === 'product' && !wp.name.trim()) { wp.msg = 'Isi nama produk dulu.'; wp.bad = true; return renderPanel(); }
+    if (!pick.length) { wp.msg = 'Centang minimal satu situs.'; wp.bad = true; return renderPanel(); }
     const ae = document.activeElement;
     if (ae && panel.contains(ae)) ae.blur(); // supaya panel boleh dirender ulang
     wp.busy = true; wp.msg = ''; renderPanel();
-    const site = sites.find((x) => x.id === wp.siteId) || defSite();
     try {
       const item = { ...productItem(), keywords: wp.name.trim() };
-      const { r, x } = await wpSend(mode, item, site.id);
-      wp.bad = false;
-      wp.msg = mode === 'queue'
-        ? `Masuk antrean ${esc(site.name)}. <a href="${esc(r.admin)}" target="_blank">Buka ↗</a>`
-        : `${x.status === 'updated' ? 'Diperbarui' : 'Disimpan'}: <b>${esc(x.name)}</b> · ${esc(x.link)} · <a href="${esc(x.edit)}" target="_blank">detail ↗</a>`;
+      const res = await wpSend(mode, item, pick);
+      wp.bad = res.every((x) => !x.ok);
+      wp.msg = wpResultHtml(res, mode);
     } catch (e) {
       wp.bad = true; wp.msg = esc(e.message);
     }
@@ -332,7 +346,11 @@
       panel.addEventListener('input', (e) => {
         if (e.target.matches('.ck-min')) { minRate = parseFloat(e.target.value) || 0; document.querySelectorAll('.ck-badge').forEach(renderBadge); }
         else if (e.target.matches('.ck-wpname')) wp.name = e.target.value;
-        else if (e.target.matches('.ck-wpsite')) wp.siteId = e.target.value;
+        else if (e.target.matches('.ck-wpsite')) {
+          const ids = [...panel.querySelectorAll('.ck-wpsite:checked')].map((x) => x.value);
+          if (!ids.length) { e.target.checked = true; return; } // minimal satu situs
+          pick = ids;
+        }
       });
     }
     if (isProductPage()) return renderProductPanel();

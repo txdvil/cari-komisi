@@ -51,7 +51,7 @@
     <div class="actions">
       <label class="chk"><input type="checkbox" id="selAll"> Pilih semua yang tampil</label>
       <button id="copyLinks" disabled>Salin link affiliate</button>
-      <span class="wpgroup"><select id="wpSite" class="wpsite" title="Situs WordPress tujuan"></select><button id="queueSel" disabled title="Link affiliate dibuat otomatis dengan tag situs, lalu produk masuk Antrean di WordPress">Kirim ke antrean WP</button></span>
+      <span class="wpgroup"><span class="sitepick" data-pick="bar" title="Situs tujuan (bisa lebih dari satu)"></span><button id="queueSel" disabled title="Link affiliate dibuat per situs dengan tag masing-masing, lalu produk masuk Antrean di WordPress">Kirim ke antrean WP</button></span>
       <button id="saveSel" disabled>Simpan</button>
       <button id="csvBtn">Ekspor CSV</button>
     </div>
@@ -113,7 +113,8 @@
   <form id="wpForm">
     <h3>Kirim ke WordPress</h3>
     <div id="wpProd" class="prod"></div>
-    <label>Situs <select id="wpDlgSite" class="wpsite"></select></label>
+    <div class="dlglabel">Kirim ke situs <small class="muted">(bisa lebih dari satu)</small></div>
+    <div class="sitepick" data-pick="dlg"></div>
     <label>Nama produk (kata kunci di artikel)
       <input id="wpName" placeholder="Xiaomi 17T | Xiaomi 17 T" autocomplete="off">
     </label>

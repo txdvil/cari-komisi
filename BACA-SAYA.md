@@ -22,6 +22,10 @@ Ulangi untuk gwigwi.com, ryokotomo.com, dan todaykpop.com. Pilih satu sebagai **
 
 Link affiliate dibuat otomatis (short link resmi) dengan **Tag ke 1** sesuai situs, misalnya `gwigwiweb`.
 
+**Kirim ke beberapa situs sekaligus:** di bar tabel riset, dialog WP, dan panel halaman produk ada pilihan situs yang bisa
+dicentang lebih dari satu (misalnya gwigwi + ryokotomo). Untuk tiap situs dibuat link sendiri dengan tag situs itu, jadi
+laporan Shopee tetap bisa membedakan komisi per situs. Pilihan terakhir diingat, dan tombol **+WP** di kartu produk ikut memakai pilihan itu.
+
 - **Tabel riset**: tombol **WP** di tiap baris → isi nama produk → **Simpan jadi produk** (Enter) atau **Masukkan antrean**.
   Centang banyak produk lalu **Kirim ke antrean WP**; namanya diisi nanti di WordPress (Shopee Linker → Cari Komisi).
 - **Halaman produk shopee.co.id**: panel kanan bawah punya bagian **Kirim ke WordPress**. Judul, harga, gambar,

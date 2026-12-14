@@ -41,3 +41,6 @@
 .ck-ok a,.ck-wp a{color:#ee4d2d}
 .ck-wpm{font-size:10px;font-weight:700;border-radius:3px;padding:0 4px;background:#ecfdf3;color:#067647;border:1px solid #abefc6;font-weight:600}
 .ck-wpq{background:#fffaeb;color:#b54708;border-color:#fedf89}
+.ck-picks{display:flex;flex-wrap:wrap;gap:4px 10px;margin:4px 0}
+.ck-pick{display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer}
+.ck-pick input{width:auto!important;margin:0!important}

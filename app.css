@@ -74,7 +74,7 @@ tr.sel td{background:#fff3ee}
 @keyframes sp{to{transform:rotate(360deg)}}
 
 .wpgroup{display:inline-flex;gap:0}
-.wpgroup select{border-radius:6px 0 0 6px;border-right:none;max-width:150px}
+.wpgroup .sitepick{display:inline-flex;border:1px solid var(--line);border-right:none;border-radius:6px 0 0 6px;padding:2px;gap:2px;background:#fff}
 .wpgroup button{border-radius:0 6px 6px 0}
 .wpmark{display:inline-block;font-size:10px;font-weight:700;border-radius:3px;padding:0 5px;margin-left:4px;background:#ecfdf3;color:#067647;border:1px solid #abefc6}
 .wpmark.q{background:#fffaeb;color:#b54708;border-color:#fedf89}
@@ -113,3 +113,12 @@ dialog .prod{max-width:none;min-width:0}
 .sg-cands table{min-width:760px}
 .sg-cands .prod{min-width:280px}
 .sg-note{font-size:12px;color:var(--mu);margin:6px 0}
+
+.sitepick{display:flex;flex-wrap:wrap;gap:6px}
+.sitepick button{min-height:32px;padding:3px 10px;border:1px solid var(--line);border-radius:16px;background:#fff;font-size:12px;color:#444;display:inline-flex;align-items:center;gap:5px}
+.sitepick button[aria-pressed="true"]{background:#fff1ec;border-color:#f3b8a6;color:#b3361b;font-weight:600}
+.sitepick button[aria-pressed="true"]::before{content:"✓"}
+.wpgroup .sitepick button{min-height:28px;border:none;border-radius:4px}
+.dlglabel{margin:12px 0 6px;font-weight:600;font-size:13px}
+.wpres{margin:6px 0 0;padding:0;list-style:none}
+.wpres li{margin:3px 0}

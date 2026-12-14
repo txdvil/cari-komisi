@@ -1,5 +1,5 @@
 import { SORTS, listOffers, checkItem, shortLinks, rupiah, compact } from './lib/aff.js';
-import { parsePairCode, originOf, getSites, saveSites, wpFetch, sendToWp, productsMap, shortName } from './lib/wp.js';
+import { parsePairCode, originOf, getSites, saveSites, wpFetch, sendToWp, sendToSites, getPick, setPick, productsMap, shortName } from './lib/wp.js';
 
 const $ = (s) => document.querySelector(s);
 const state = {
@@ -16,6 +16,7 @@ const state = {
   busy: false,
   sites: [],
   wpMap: {},
+  pick: [], // situs tujuan yang dicentang
   sg: [] // saran produk
 };
 
@@ -169,7 +170,7 @@ function render() {
   $('#copyLinks').disabled = !nSel;
   $('#saveSel').disabled = !nSel;
   $('#queueSel').disabled = !nSel || !state.sites.length;
-  $('#queueSel').textContent = nSel ? `Kirim ${nSel} ke antrean WP` : 'Kirim ke antrean WP';
+  $('#queueSel').textContent = nSel ? `Kirim ${nSel} ke antrean${state.pick.length > 1 ? ` ${state.pick.length} situs` : ' WP'}` : 'Kirim ke antrean WP';
   $('#copyLinks').textContent = nSel ? `Salin ${nSel} link affiliate` : 'Salin link affiliate';
   $('#saveSel').textContent = nSel ? `Simpan ${nSel}` : 'Simpan';
   $('#selAll').checked = vis.length > 0 && vis.every((x) => state.sel.has(x.itemId));
@@ -419,11 +420,50 @@ function fillSiteSelects() {
     el.disabled = !state.sites.length;
   }
   $('#wpCount').textContent = state.sites.length;
+  // Pilihan situs harus selalu valid: buang situs yang dihapus, dan kalau kosong pakai situs bawaan.
+  state.pick = state.pick.filter((id) => state.sites.some((x) => x.id === id));
+  if (!state.pick.length && state.sites.length) state.pick = [defSiteId()];
+  renderPickers();
+}
+
+// Tombol pilih situs (bisa lebih dari satu), dipakai di bar tabel riset dan dialog.
+function renderPickers() {
+  for (const el of document.querySelectorAll('.sitepick')) {
+    el.innerHTML = state.sites.length
+      ? state.sites.map((x) => `<button type="button" data-pickid="${esc(x.id)}" aria-pressed="${state.pick.includes(x.id)}">${esc(x.name.replace(/\.(com|id|net|org|co\.id)$/, ''))}</button>`).join('')
+      : '<span class="muted" style="padding:4px 8px">belum ada situs</span>';
+  }
+}
+async function togglePick(id) {
+  const has = state.pick.includes(id);
+  if (has && state.pick.length === 1) return toast('Minimal satu situs dipilih.', true);
+  state.pick = has ? state.pick.filter((x) => x !== id) : [...state.pick, id];
+  await setPick(state.pick);
+  renderPickers();
+  render();
+}
+const pickedSites = () => state.pick.map(siteById).filter(Boolean);
+
+// Ringkasan hasil per situs.
+function resultsHtml(res, mode) {
+  return '<ul class="wpres">' + res.map((r) => {
+    if (!r.ok) return `<li class="bad">✗ ${esc(r.site)}: ${esc(r.error)}</li>`;
+    const d = r.data;
+    if (mode === 'queue') {
+      const s = d.summary || {};
+      const fail = d.results.filter((x) => !x.ok).length;
+      return `<li>✓ ${esc(r.site)}: ${s.added || 0} baru, ${s.updated || 0} diperbarui${s.exists ? `, ${s.exists} sudah jadi produk` : ''}${fail ? `, ${fail} gagal` : ''} · <a href="${esc(d.admin)}" target="_blank">antrean ↗</a></li>`;
+    }
+    const x = d.results[0] || {};
+    if (!x.ok) return `<li class="bad">✗ ${esc(r.site)}: ${esc(x.error || 'gagal')}</li>`;
+    return `<li>✓ ${esc(r.site)}: ${x.status === 'updated' ? 'diperbarui' : 'disimpan'} <b>${esc(x.name)}</b> · <code>${esc(x.link)}</code> · <a href="${esc(x.edit)}" target="_blank">detail ↗</a>${d.linkTagged ? '' : ' (tanpa tag)'}</li>`;
+  }).join('') + '</ul>';
 }
 const siteById = (id) => state.sites.find((s) => s.id === id) || null;
 
 async function loadSites() {
   state.sites = await getSites();
+  state.pick = await getPick();
   fillSiteSelects();
   renderWpTab();
 }
@@ -498,6 +538,10 @@ function wireWp() {
       fillSiteSelects(); renderWpTab(); render();
     }
   });
+  document.body.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pickid]');
+    if (b) togglePick(b.dataset.pickid);
+  });
   $('#wpRefresh').addEventListener('click', async () => { await refreshMap(true); toast('Tanda produk diperbarui.'); });
 
   // Dialog kirim satu produk
@@ -520,20 +564,18 @@ function openWp(it) {
 
 async function sendOne(mode) {
   const it = dlgItem;
-  const site = siteById($('#wpDlgSite').value);
+  const sites = pickedSites();
   const name = $('#wpName').value.trim();
   if (mode === 'product' && !name) { $('#wpName').focus(); return; }
+  if (!sites.length) return toast('Pilih minimal satu situs.', true);
   const msg = $('#wpMsg');
-  msg.className = 'wpmsg'; msg.innerHTML = '<span class="spin"></span> Membuat link affiliate dan mengirim…';
+  msg.className = 'wpmsg'; msg.innerHTML = `<span class="spin"></span> Membuat link affiliate dan mengirim ke ${sites.length} situs…`;
   $('#wpSaveOne').disabled = $('#wpQueueOne').disabled = true;
   try {
-    const r = await sendToWp(site, mode, [{ ...it, keywords: name }]);
-    const x = r.results[0];
-    if (!x || !x.ok) throw new Error((x && x.error) || 'Gagal.');
-    msg.className = 'wpmsg ok';
-    msg.innerHTML = mode === 'queue'
-      ? `Masuk antrean ${esc(site.name)}. <a href="${esc(r.admin)}" target="_blank">Buka antrean ↗</a>`
-      : `${x.status === 'updated' ? 'Diperbarui' : 'Disimpan'}: <b>${esc(x.name)}</b> di ${esc(site.name)} · <code>${esc(x.link)}</code> · <a href="${esc(x.edit)}" target="_blank">detail ↗</a>${r.linkTagged ? '' : ' (tanpa tag: short link gagal)'}`;
+    const res = await sendToSites(sites, mode, [{ ...it, keywords: name }]);
+    const bad = res.some((r) => !r.ok || (mode === 'product' && !(r.data.results[0] || {}).ok));
+    msg.className = 'wpmsg ' + (bad ? 'bad' : 'ok');
+    msg.innerHTML = resultsHtml(res, mode);
     state.wpMap = await productsMap(false);
     render();
   } catch (e) {
@@ -545,14 +587,12 @@ async function sendOne(mode) {
 
 async function queueSelected() {
   const items = state.items.filter((x) => state.sel.has(x.itemId));
-  const site = siteById($('#wpSite').value);
-  if (!items.length || !site) return;
-  status(`<span class="spin"></span> Membuat ${items.length} link & mengirim ke ${esc(site.name)}…`);
+  const sites = pickedSites();
+  if (!items.length || !sites.length) return;
+  status(`<span class="spin"></span> Membuat link & mengirim ${items.length} produk ke ${sites.map((x) => esc(x.name)).join(', ')}…`);
   try {
-    const r = await sendToWp(site, 'queue', items);
-    const s = r.summary || {};
-    const fail = r.results.filter((x) => !x.ok).length;
-    status(`Antrean ${esc(site.name)}: ${s.added || 0} baru, ${s.updated || 0} diperbarui${s.exists ? `, ${s.exists} sudah jadi produk` : ''}${fail ? `, ${fail} gagal` : ''}. <a href="${esc(r.admin)}" target="_blank">Buka antrean ↗</a>`);
+    const res = await sendToSites(sites, 'queue', items);
+    status('Antrean: ' + resultsHtml(res, 'queue'));
     state.sel.clear();
     state.wpMap = await productsMap(false);
     render();
