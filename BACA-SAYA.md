@@ -54,3 +54,17 @@ Refresh juga tab affiliate.shopee.co.id dan tab Shopee yang sedang terbuka.
 ## Rilis otomatis
 Setiap push ke `main` menjalankan GitHub Actions. Kalau versi di `manifest.json` belum punya release, zip ekstensi
 diterbitkan di tab **Releases** sebagai `cari-komisi-v<versi>.zip`. Untuk rilis baru, naikkan dulu `version` di manifest.json.
+
+## Pasaran Shopee → Mercari Hunt (v0.4.0)
+Untuk membandingkan modal kaset dari Mercari dengan harga pasaran bekas di Shopee (dihitung di https://mercari.gwigwi.com).
+
+**Sekali saja:** di Mercari Hunt buka **Dibeli → Pengaturan → Token extension Shopee → Buat token**, salin tokennya.
+Di halaman pencarian shopee.co.id klik tombol **🎮 Kirim harga ke Mercari Hunt** (kiri bawah) → **Pengaturan** → tempel token → **Simpan**.
+
+**Pakai:** di Mercari Hunt buka detail judul → **Cek pasaran Shopee**. Halaman pencarian Shopee terbuka dan panel Mercari Hunt
+muncul otomatis dengan ID judul. Scroll supaya lebih banyak listing termuat, klik **↻ Baca ulang**, hilangkan centang listing
+yang bukan kaset judul itu (listing yang terlihat seperti digital/aksesori/konsol atau baru/segel sudah otomatis tidak dicentang), lalu
+**Kirim … harga ke Mercari Hunt**. Minimal 3 listing.
+
+- Data diambil dari kartu hasil pencarian yang terlihat di layar Anda sendiri (tidak ada pengambilan data otomatis di latar belakang).
+- Kondisi "bekas" ditebak dari nama listing (bekas/second/preloved/no box…); yang tidak menyebut kondisi tetap dikirim tanpa label.
