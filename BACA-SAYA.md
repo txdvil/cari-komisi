@@ -77,3 +77,6 @@ yang bukan kaset judul itu (listing yang terlihat seperti digital/aksesori/konso
 - Pilihan manual tidak hilang saat ↻ Baca ulang.
 - Pencocokan judul mengabaikan aksen (Pokémon = Pokemon).
 - Kaset virtual/CFW/"beli 3 gratis 1" otomatis tidak dihitung.
+
+### v0.4.3
+- Pilihan **Kaset: Switch 1 / Switch 2** di panel (diingat). Listing Switch 2 (Nintendo Switch 2 Edition, NS2, "Switch 2") otomatis tidak dihitung saat memilih Switch 1, dan sebaliknya. Platform ikut dikirim ke Mercari Hunt.
