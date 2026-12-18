@@ -10,7 +10,7 @@
   const store = chrome.storage.local;
 
   // Kata yang menandakan bukan kaset fisik bekas.
-  const NOT_CART = /\b(digital|voucher|e-?shop|eshop|akun|account|kode|code|redeem|dlc|amiibo|case|casing|pouch|tas|bag|cover|skin|tempered|anti ?gores|charger|dock|joy-?con|joycon|controller|stik|stick|grip|holder|rak|stand|console|konsol|oled|lite\b|unit|mesin|figure|figur|poster|kartu amiibo|strap|kabel|cable|headset|sd ?card|memory|rental|sewa|isi ?game|install|jasa)\b/i;
+  const NOT_CART = /\b(digital|voucher|e-?shop|eshop|akun|account|kode|code|redeem|dlc|amiibo|case|casing|pouch|tas|bag|cover|skin|tempered|anti ?gores|charger|dock|joy-?con|joycon|controller|stik|stick|grip|holder|rak|stand|console|konsol|oled|lite\b|unit|mesin|figure|figur|poster|kartu amiibo|strap|kabel|cable|headset|sd ?card|memory|rental|sewa|isi ?game|install|jasa|virtual|cfw|hack|mod|emulator|beli ?\d+ ?gratis|sd ?kartu|flashcard|r4)\b/i;
   const NEW_RE = /\b(segel|sealed|bnib|brand ?new|new ?seal|masih segel|baru)\b/i; // 'new' saja tidak dipakai (New Pokemon Snap, New Super Mario)
   const USED_RE = /\b(bekas|second|seken|2nd|preloved|pre-?owned|used|ex ?pemakaian|no ?box|nobox|cart(ridge)? ?only|kaset ?only|loose)\b/i;
 
@@ -70,7 +70,7 @@
 
   // Kata penting dari keyword pencarian (judul). Listing yang namanya tidak memuat SEMUA kata ini = judul lain.
   const STOP = new Set(['kaset','switch','nintendo','game','games','cartridge','cart','bekas','second','ns','fisik','original','ori','for','the','of','and','dan','nsw','jepang','japan','jp','eng','english']);
-  const norm = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const norm = (s) => String(s || '').normalize('NFKC').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   function keyTokens(keyword) {
     return String(keyword || '').normalize('NFKC').toLowerCase().split(/\s+/).map(norm).filter((t) => t && !STOP.has(t));
   }
@@ -103,6 +103,8 @@
       const excluded = NOT_CART.test(name) ? 'bukan kaset' : condition === 'baru' ? 'baru/segel'
         : !matchesTitle(name, tokens) ? 'judul lain' : '';
       seen.set(ids.itemId, {
+        el: card,
+        no: seen.size + 1,
         id: ids.itemId,
         name: name.slice(0, 200),
         price_rp: price,
@@ -123,8 +125,12 @@
   }
 
   function scan() {
+    const prevItems = new Set(state.items.map((x) => x.id));
+    const prevChecked = state.checked;
     state.items = collect();
-    state.checked = new Set(state.items.filter((x) => !x.excluded).map((x) => x.id));
+    // Pilihan manual dipertahankan saat baca ulang; listing baru memakai pilihan otomatis.
+    state.checked = new Set(state.items.filter((x) => (prevItems.has(x.id) ? prevChecked.has(x.id) : !x.excluded)).map((x) => x.id));
+    paintCards();
     state.titleId = state.titleId || readTitleParam();
     if (!state.keyword) state.keyword = new URLSearchParams(location.search).get('keyword') || '';
     state.msg = ''; state.bad = false;
@@ -174,6 +180,40 @@
     render();
   }
 
+  // ---------- Kotak pilihan di kartu Shopee ----------
+  function paintCards() {
+    document.querySelectorAll('.mh-chip').forEach((c) => { if (!state.open) c.remove(); });
+    if (!state.open) return;
+    for (const it of state.items) {
+      const el = it.el;
+      if (!el || !el.isConnected) continue;
+      if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+      let chip = el.querySelector(':scope > .mh-chip');
+      if (!chip) {
+        chip = document.createElement('button');
+        chip.className = 'mh-chip';
+        chip.dataset.chip = it.id;
+        el.appendChild(chip);
+      }
+      const on = state.checked.has(it.id);
+      chip.className = 'mh-chip' + (on ? ' mh-on' : '') + (it.excluded ? ' mh-exc' : '');
+      chip.textContent = (on ? '☑' : '☐') + ' #' + it.no;
+      chip.title = (on ? 'Dihitung' : 'Tidak dihitung') + ' dalam pasaran' + (it.excluded ? ' (' + it.excluded + ')' : '') + ' — klik untuk mengubah';
+      el.classList.toggle('mh-card-off', !on);
+    }
+  }
+  document.addEventListener('click', (e) => {
+    const chip = e.target.closest && e.target.closest('.mh-chip');
+    if (!chip) return;
+    e.preventDefault(); e.stopPropagation();
+    const id = chip.dataset.chip;
+    if (state.checked.has(id)) state.checked.delete(id); else state.checked.add(id);
+    paintCards();
+    render();
+    const row = panel && panel.querySelector(`[data-row="${id}"]`);
+    if (row) row.scrollIntoView({ block: 'nearest' });
+  }, true);
+
   // ---------- Panel ----------
   let panel;
   function render() {
@@ -206,12 +246,13 @@
         <div class="mh-row mh-sum">${state.items.length} listing terbaca · ${sel.length} dipilih${med ? ' · median ' + rp(med) : ''}
           <button class="mh-btn mh-sm" data-mh="scan" title="Baca ulang kartu di layar (scroll dulu untuk memuat lebih banyak)">↻ Baca ulang</button></div>
         <div class="mh-list">${state.items.length ? state.items.map((x) => `
-          <label class="mh-item${x.excluded ? ' mh-ex' : ''}">
+          <label class="mh-item${x.excluded ? ' mh-ex' : ''}" data-row="${x.id}">
             <input type="checkbox" data-id="${x.id}" ${state.checked.has(x.id) ? 'checked' : ''}>
-            <span class="mh-p">${rp(x.price_rp)}</span>
+            <span class="mh-p"><button class="mh-no" data-mh="goto" data-goto="${x.id}" title="Tunjukkan di halaman">#${x.no}</button> ${rp(x.price_rp)}</span>
             <span class="mh-n" title="${esc(x.name)}">${esc(x.name)}</span>
             <span class="mh-t">${x.sold ? x.sold.toLocaleString('id-ID') + ' terjual' : ''}${x.condition ? ' · ' + x.condition : ''}${x.excluded ? ' · ' + x.excluded : ''}</span>
           </label>`).join('') : '<div class="mh-note">Belum ada kartu terbaca. Tunggu hasil muncul / scroll, lalu ↻ Baca ulang.</div>'}</div>
+        <div class="mh-note">Centang/hapus centang juga bisa langsung di kartu Shopee (kotak <b>#nomor</b> di pojok kiri atas kartu). Klik <b>#nomor</b> di daftar untuk menggulir ke kartunya.</div>
         <div class="mh-note">Semua yang dicentang dihitung sebagai pasaran judul ini. Listing judul lain, digital/aksesori, dan baru/segel otomatis tidak dicentang — periksa sisanya.</div>
         <button class="mh-btn mh-wide" data-mh="send" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Mengirim…' : `Kirim ${sel.length} harga ke Mercari Hunt`}</button>
         ${state.msg ? `<div class="mh-note ${state.bad ? 'mh-err' : 'mh-ok'}">${state.msg}</div>` : ''}
@@ -230,8 +271,15 @@
     e.preventDefault(); e.stopPropagation();
     const act = b.dataset.mh;
     if (act === 'open') { state.open = true; await loadCfg(); scan(); }
-    else if (act === 'close') { state.open = false; render(); }
+    else if (act === 'close') { state.open = false; paintCards(); document.querySelectorAll('.mh-card-off').forEach((c) => c.classList.remove('mh-card-off')); render(); }
     else if (act === 'scan') scan();
+    else if (act === 'goto') {
+      const it = state.items.find((x) => x.id === b.dataset.goto);
+      if (it && it.el && it.el.isConnected) {
+        it.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        it.el.classList.add('mh-flash'); setTimeout(() => it.el.classList.remove('mh-flash'), 1600);
+      } else { state.msg = 'Kartu tidak ada di layar lagi. Klik ↻ Baca ulang.'; state.bad = true; render(); }
+    }
     else if (act === 'send') sendData();
     else if (act === 'cfg') { state.showCfg = !state.showCfg; render(); }
     else if (act === 'savecfg') {
@@ -250,6 +298,7 @@
     const t = e.target;
     if (t.type === 'checkbox' && t.dataset.id) {
       if (t.checked) state.checked.add(t.dataset.id); else state.checked.delete(t.dataset.id);
+      paintCards();
       const sum = panel.querySelector('.mh-sum');
       const btn = panel.querySelector('[data-mh="send"]');
       const n = state.checked.size;

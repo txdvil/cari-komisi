@@ -71,3 +71,9 @@ yang bukan kaset judul itu (listing yang terlihat seperti digital/aksesori/konso
 
 ### v0.4.1
 - Listing yang namanya tidak memuat semua kata penting dari keyword (judul lain) otomatis tidak dicentang, supaya median tidak tercampur judul lain.
+
+### v0.4.2
+- Kotak **#nomor** di pojok kiri atas setiap kartu Shopee: klik untuk centang/hapus centang langsung di halaman (kartu yang tidak dihitung jadi pudar). Klik #nomor di daftar panel untuk menggulir ke kartunya.
+- Pilihan manual tidak hilang saat ↻ Baca ulang.
+- Pencocokan judul mengabaikan aksen (Pokémon = Pokemon).
+- Kaset virtual/CFW/"beli 3 gratis 1" otomatis tidak dihitung.

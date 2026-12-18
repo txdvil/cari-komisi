@@ -25,3 +25,10 @@
 .mh-ok{color:#067647}.mh-err{color:#b91c1c}
 .mh-cfgline{font-size:11px;color:#777;margin-top:8px}
 .mh-cfg{margin-top:6px;padding-top:6px;border-top:1px dashed #ddd;display:grid;gap:6px}
+.mh-chip{all:unset;position:absolute;top:6px;left:6px;z-index:5;cursor:pointer;background:#fff;color:#4338ca;border:2px solid #4338ca;border-radius:6px;padding:2px 7px;font:700 13px/1.3 system-ui,sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.2)}
+.mh-chip.mh-on{background:#4338ca;color:#fff}
+.mh-chip.mh-exc:not(.mh-on){border-color:#9ca3af;color:#6b7280}
+.mh-card-off>a{opacity:.45}
+.mh-flash{outline:3px solid #f59e0b;outline-offset:2px;transition:outline-color .3s}
+.mh-no{all:unset;cursor:pointer;font:700 11px system-ui,sans-serif;color:#4338ca;background:#eef2ff;border-radius:4px;padding:0 4px;margin-right:2px}
+.mh-no:hover{background:#c7d2fe}
