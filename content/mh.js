@@ -68,6 +68,18 @@
     return Math.round(n);
   }
 
+  // Kata penting dari keyword pencarian (judul). Listing yang namanya tidak memuat SEMUA kata ini = judul lain.
+  const STOP = new Set(['kaset','switch','nintendo','game','games','cartridge','cart','bekas','second','ns','fisik','original','ori','for','the','of','and','dan','nsw','jepang','japan','jp','eng','english']);
+  const norm = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  function keyTokens(keyword) {
+    return String(keyword || '').normalize('NFKC').toLowerCase().split(/\s+/).map(norm).filter((t) => t && !STOP.has(t));
+  }
+  function matchesTitle(name, tokens) {
+    if (!tokens.length) return true;
+    const n = norm(name);
+    return tokens.every((t) => n.includes(t));
+  }
+
   function condOf(name) {
     if (USED_RE.test(name)) return 'bekas';
     if (NEW_RE.test(name)) return 'baru';
@@ -76,6 +88,7 @@
 
   function collect() {
     const seen = new Map();
+    const tokens = keyTokens(new URLSearchParams(location.search).get('keyword') || state.keyword);
     for (const a of document.querySelectorAll('a[href*="-i."], a[href*="/product/"]')) {
       if (a.closest('.ck-panel, .mh-panel')) continue;
       if (!a.querySelector('img')) continue;
@@ -87,7 +100,8 @@
       const price = parsePrice(text);
       if (!name || !price) continue;
       const condition = condOf(name);
-      const excluded = NOT_CART.test(name) ? 'bukan kaset' : condition === 'baru' ? 'baru/segel' : '';
+      const excluded = NOT_CART.test(name) ? 'bukan kaset' : condition === 'baru' ? 'baru/segel'
+        : !matchesTitle(name, tokens) ? 'judul lain' : '';
       seen.set(ids.itemId, {
         id: ids.itemId,
         name: name.slice(0, 200),
@@ -198,7 +212,7 @@
             <span class="mh-n" title="${esc(x.name)}">${esc(x.name)}</span>
             <span class="mh-t">${x.sold ? x.sold.toLocaleString('id-ID') + ' terjual' : ''}${x.condition ? ' · ' + x.condition : ''}${x.excluded ? ' · ' + x.excluded : ''}</span>
           </label>`).join('') : '<div class="mh-note">Belum ada kartu terbaca. Tunggu hasil muncul / scroll, lalu ↻ Baca ulang.</div>'}</div>
-        <div class="mh-note">Hilangkan centang listing yang bukan kaset judul ini (versi lain, digital, bundel konsol, barang baru/segel).</div>
+        <div class="mh-note">Semua yang dicentang dihitung sebagai pasaran judul ini. Listing judul lain, digital/aksesori, dan baru/segel otomatis tidak dicentang — periksa sisanya.</div>
         <button class="mh-btn mh-wide" data-mh="send" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Mengirim…' : `Kirim ${sel.length} harga ke Mercari Hunt`}</button>
         ${state.msg ? `<div class="mh-note ${state.bad ? 'mh-err' : 'mh-ok'}">${state.msg}</div>` : ''}
         <div class="mh-cfgline"><a href="#" data-mh="cfg">${state.showCfg ? 'Tutup pengaturan' : 'Pengaturan'}</a>${state.token ? ' · token tersimpan' : ' · <b class="mh-err">token belum diisi</b>'}</div>

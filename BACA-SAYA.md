@@ -68,3 +68,6 @@ yang bukan kaset judul itu (listing yang terlihat seperti digital/aksesori/konso
 
 - Data diambil dari kartu hasil pencarian yang terlihat di layar Anda sendiri (tidak ada pengambilan data otomatis di latar belakang).
 - Kondisi "bekas" ditebak dari nama listing (bekas/second/preloved/no box…); yang tidak menyebut kondisi tetap dikirim tanpa label.
+
+### v0.4.1
+- Listing yang namanya tidak memuat semua kata penting dari keyword (judul lain) otomatis tidak dicentang, supaya median tidak tercampur judul lain.
