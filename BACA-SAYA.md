@@ -80,3 +80,6 @@ yang bukan kaset judul itu (listing yang terlihat seperti digital/aksesori/konso
 
 ### v0.4.3
 - Pilihan **Kaset: Switch 1 / Switch 2** di panel (diingat). Listing Switch 2 (Nintendo Switch 2 Edition, NS2, "Switch 2") otomatis tidak dihitung saat memilih Switch 1, dan sebaliknya. Platform ikut dikirim ke Mercari Hunt.
+
+### v0.4.4
+- **Hanya bekas** (default aktif): hanya listing yang jelas bekas yang dihitung. Paling akurat dengan filter Shopee **Kondisi → Bekas** (tombol "Pakai filter Bekas Shopee" di panel mencentangnya otomatis). Tanpa filter itu, hanya listing yang menyebut bekas/second/preloved/no box di namanya yang dihitung.

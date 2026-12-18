@@ -22,6 +22,7 @@
     titleId: '', keyword: '', items: [], checked: new Set(),
     token: '', base: DEF_URL, showCfg: false,
     platform: 'switch1', // 'switch1' | 'switch2'
+    onlyUsed: true, // hanya listing yang jelas bekas
   };
 
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -84,6 +85,28 @@
     return tokens.every((t) => n.includes(t));
   }
 
+  // Filter "Kondisi → Bekas" di sidebar Shopee. Dicari dari teks, karena nama class Shopee sering berubah.
+  function bekasFilterEl() {
+    for (const el of document.querySelectorAll('label, [role="checkbox"], div, span')) {
+      if (el.closest('.mh-panel, .ck-panel')) continue;
+      if (el.childElementCount > 3) continue;
+      if ((el.textContent || '').trim() !== 'Bekas') continue;
+      return el.closest('label, [role="checkbox"]') || el.parentElement || el;
+    }
+    return null;
+  }
+  function bekasFilterOn() {
+    const u = location.search.toLowerCase();
+    if (/(condition|kondisi)[^&]*=(?:[^&]*)(used|bekas|2)/.test(u)) return true;
+    const el = bekasFilterEl();
+    if (!el) return false;
+    const box = el.querySelector('input[type="checkbox"]');
+    if (box) return box.checked;
+    const aria = el.getAttribute('aria-checked') || (el.querySelector('[aria-checked]') || {}).getAttribute?.('aria-checked');
+    if (aria) return aria === 'true';
+    return /checked|selected|active/i.test((el.className || '') + ' ' + ((el.querySelector('[class]') || {}).className || ''));
+  }
+
   function condOf(name) {
     if (USED_RE.test(name)) return 'bekas';
     if (NEW_RE.test(name)) return 'baru';
@@ -93,6 +116,7 @@
   function collect() {
     const seen = new Map();
     const tokens = keyTokens(new URLSearchParams(location.search).get('keyword') || state.keyword);
+    state.filterBekas = bekasFilterOn();
     for (const a of document.querySelectorAll('a[href*="-i."], a[href*="/product/"]')) {
       if (a.closest('.ck-panel, .mh-panel')) continue;
       if (!a.querySelector('img')) continue;
@@ -103,9 +127,11 @@
       const name = cardName(a);
       const price = parsePrice(text);
       if (!name || !price) continue;
-      const condition = condOf(name);
+      let condition = condOf(name);
+      if (!condition && state.filterBekas) condition = 'bekas';
       const sw = SW2_RE.test(name) ? 'switch2' : 'switch1';
       const excluded = NOT_CART.test(name) ? 'bukan kaset' : condition === 'baru' ? 'baru/segel'
+        : state.onlyUsed && condition !== 'bekas' ? 'kondisi tidak disebut'
         : sw !== state.platform ? (sw === 'switch2' ? 'Switch 2' : 'bukan Switch 2')
           : !matchesTitle(name, tokens) ? 'judul lain' : '';
       seen.set(ids.itemId, {
@@ -126,7 +152,8 @@
   }
 
   async function loadCfg() {
-    const o = await store.get(['mh_token', 'mh_base', 'mh_platform']);
+    const o = await store.get(['mh_token', 'mh_base', 'mh_platform', 'mh_only_used']);
+    state.onlyUsed = o.mh_only_used !== false;
     state.platform = o.mh_platform === 'switch2' ? 'switch2' : 'switch1';
     state.token = o.mh_token || '';
     state.base = (o.mh_base || DEF_URL).replace(/\/+$/, '');
@@ -256,6 +283,12 @@
           <label><input type="radio" name="mh-plat" value="switch1" ${state.platform === 'switch1' ? 'checked' : ''}> Switch 1</label>
           <label><input type="radio" name="mh-plat" value="switch2" ${state.platform === 'switch2' ? 'checked' : ''}> Switch 2</label>
         </div>
+        <div class="mh-row mh-used">
+          <label><input type="checkbox" data-f="onlyUsed" ${state.onlyUsed ? 'checked' : ''}> Hanya bekas</label>
+          ${state.filterBekas ? '<span class="mh-ok">✓ filter Shopee "Bekas" aktif</span>'
+            : '<button class="mh-btn mh-sm" data-mh="bekas" title="Centang Kondisi → Bekas di filter kiri Shopee">Pakai filter Bekas Shopee</button>'}
+        </div>
+        ${state.onlyUsed && !state.filterBekas ? '<div class="mh-note">Tanpa filter "Bekas" Shopee, hanya listing yang menyebut bekas/second/preloved/no box di namanya yang dihitung.</div>' : ''}
         <div class="mh-row mh-sum">${state.items.length} listing terbaca · ${sel.length} dipilih${med ? ' · median ' + rp(med) : ''}
           <button class="mh-btn mh-sm" data-mh="scan" title="Baca ulang kartu di layar (scroll dulu untuk memuat lebih banyak)">↻ Baca ulang</button></div>
         <div class="mh-list">${state.items.length ? state.items.map((x) => `
@@ -286,6 +319,14 @@
     if (act === 'open') { state.open = true; await loadCfg(); scan(); }
     else if (act === 'close') { state.open = false; paintCards(); document.querySelectorAll('.mh-card-off').forEach((c) => c.classList.remove('mh-card-off')); render(); }
     else if (act === 'scan') scan();
+    else if (act === 'bekas') {
+      const el = bekasFilterEl();
+      if (!el) { state.msg = 'Filter "Bekas" tidak ditemukan di halaman. Centang manual: filter kiri → Kondisi → Bekas, lalu ↻ Baca ulang.'; state.bad = true; return render(); }
+      el.scrollIntoView({ block: 'center' });
+      (el.querySelector('input,[role="checkbox"]') || el).click();
+      state.msg = 'Filter Bekas diterapkan, menunggu hasil…'; state.bad = false; render();
+      setTimeout(() => { state.items = []; state.checked = new Set(); scan(); }, 3000);
+    }
     else if (act === 'goto') {
       const it = state.items.find((x) => x.id === b.dataset.goto);
       if (it && it.el && it.el.isConnected) {
@@ -327,6 +368,10 @@
       return;
     }
     const f = t.dataset.f;
+    if (f === 'onlyUsed') {
+      state.onlyUsed = t.checked; store.set({ mh_only_used: t.checked });
+      state.items = []; state.checked = new Set(); scan(); return;
+    }
     if (f === 'titleId') state.titleId = t.value.trim();
     else if (f === 'keyword') state.keyword = t.value;
   }
