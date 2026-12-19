@@ -83,3 +83,6 @@ yang bukan kaset judul itu (listing yang terlihat seperti digital/aksesori/konso
 
 ### v0.4.4
 - **Hanya bekas** (default aktif): hanya listing yang jelas bekas yang dihitung. Paling akurat dengan filter Shopee **Kondisi → Bekas** (tombol "Pakai filter Bekas Shopee" di panel mencentangnya otomatis). Tanpa filter itu, hanya listing yang menyebut bekas/second/preloved/no box di namanya yang dihitung.
+
+### v0.5.0
+- **Format: Kaset saja / Box lengkap** di panel (otomatis dari tombol Mercari Hunt lewat `mh_pack=box`). Mode Box hanya menghitung listing yang menyebut fullset/box lengkap/with box/CIB; mode Kaset melewati listing ber-box. Format ikut dikirim (`packaging`) sehingga Mercari Hunt menyimpan pasaran box terpisah.

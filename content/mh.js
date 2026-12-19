@@ -14,6 +14,14 @@
   // Kaset Nintendo Switch 2 (termasuk "Nintendo Switch 2 Edition"). "Switch 2" di judul game seperti "Splatoon 2" tidak cocok
   // karena harus menempel pada kata switch/NS.
   const SW2_RE = /(switch\s?-?\s?2(?![0-9])|\bns\s?2\b|\bnsw\s?2\b|\bns2\b|\bs2e\b|switch2|スイッチ\s?2)/i;
+  // Kemasan dari nama listing.
+  const LOOSE_RE = /\b(no ?box|nobox|tanpa ?box|tanpa ?dus|cart(ridge)? ?only|kaset ?only|kaset ?saja|loose|chip ?only)\b/i;
+  const BOX_RE = /\b(full ?set|fullset|box ?lengkap|lengkap ?(dengan|dgn|box|dus)|with ?box|w\/ ?box|dus ?lengkap|complete|cib|ada ?box|plus ?box|\+ ?box|box ?ori|case ?ori)\b/i;
+  function packOf(name) {
+    if (LOOSE_RE.test(name)) return 'kaset';
+    if (BOX_RE.test(name)) return 'box';
+    return '';
+  }
   const NEW_RE = /\b(segel|sealed|bnib|brand ?new|new ?seal|masih segel|baru)\b/i; // 'new' saja tidak dipakai (New Pokemon Snap, New Super Mario)
   const USED_RE = /\b(bekas|second|seken|2nd|preloved|pre-?owned|used|ex ?pemakaian|no ?box|nobox|cart(ridge)? ?only|kaset ?only|loose)\b/i;
 
@@ -23,6 +31,7 @@
     token: '', base: DEF_URL, showCfg: false,
     platform: 'switch1', // 'switch1' | 'switch2'
     onlyUsed: true, // hanya listing yang jelas bekas
+    pack: 'kaset', // 'kaset' | 'box' — format yang sedang dicari pasarannya
   };
 
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -33,6 +42,11 @@
   }
 
   // mh_title dari URL (Shopee bisa menghapus parameter saat navigasi, jadi disimpan per tab).
+  function readPackParam() {
+    const p = new URLSearchParams(location.search).get('mh_pack');
+    if (p === 'box' || p === 'kaset') { sessionStorage.setItem('ck_mh_pack', p); return p; }
+    return sessionStorage.getItem('ck_mh_pack') || 'kaset';
+  }
   function readTitleParam() {
     const p = new URLSearchParams(location.search);
     const t = p.get('mh_title');
@@ -130,13 +144,17 @@
       let condition = condOf(name);
       if (!condition && state.filterBekas) condition = 'bekas';
       const sw = SW2_RE.test(name) ? 'switch2' : 'switch1';
+      const pk = packOf(name);
       const excluded = NOT_CART.test(name) ? 'bukan kaset' : condition === 'baru' ? 'baru/segel'
         : state.onlyUsed && condition !== 'bekas' ? 'kondisi tidak disebut'
         : sw !== state.platform ? (sw === 'switch2' ? 'Switch 2' : 'bukan Switch 2')
+          : state.pack === 'box' && pk !== 'box' ? (pk === 'kaset' ? 'kaset saja' : 'box tidak disebut')
+          : state.pack === 'kaset' && pk === 'box' ? 'ada box'
           : !matchesTitle(name, tokens) ? 'judul lain' : '';
       seen.set(ids.itemId, {
         el: card,
         sw,
+        pk,
         no: seen.size + 1,
         id: ids.itemId,
         name: name.slice(0, 200),
@@ -182,6 +200,7 @@
     const body = {
       ...(state.titleId ? { title_id: state.titleId } : { keyword: state.keyword.trim() }),
       platform: state.platform,
+      packaging: state.pack,
       captured_at: new Date().toISOString(),
       source_url: location.href,
       items: items.map(({ name, price_rp, sold, shop, url, condition }) => ({ name, price_rp, sold, shop, url, condition })),
@@ -283,6 +302,10 @@
           <label><input type="radio" name="mh-plat" value="switch1" ${state.platform === 'switch1' ? 'checked' : ''}> Switch 1</label>
           <label><input type="radio" name="mh-plat" value="switch2" ${state.platform === 'switch2' ? 'checked' : ''}> Switch 2</label>
         </div>
+        <div class="mh-row mh-plat">Format:
+          <label><input type="radio" name="mh-pack" value="kaset" ${state.pack === 'kaset' ? 'checked' : ''}> Kaset saja</label>
+          <label><input type="radio" name="mh-pack" value="box" ${state.pack === 'box' ? 'checked' : ''}> Box lengkap</label>
+        </div>
         <div class="mh-row mh-used">
           <label><input type="checkbox" data-f="onlyUsed" ${state.onlyUsed ? 'checked' : ''}> Hanya bekas</label>
           ${state.filterBekas ? '<span class="mh-ok">✓ filter Shopee "Bekas" aktif</span>'
@@ -296,11 +319,11 @@
             <input type="checkbox" data-id="${x.id}" ${state.checked.has(x.id) ? 'checked' : ''}>
             <span class="mh-p"><button class="mh-no" data-mh="goto" data-goto="${x.id}" title="Tunjukkan di halaman">#${x.no}</button> ${rp(x.price_rp)}</span>
             <span class="mh-n" title="${esc(x.name)}">${esc(x.name)}</span>
-            <span class="mh-t">${x.sw === 'switch2' ? '<b class="mh-s2">Switch 2</b> · ' : ''}${x.sold ? x.sold.toLocaleString('id-ID') + ' terjual' : ''}${x.condition ? ' · ' + x.condition : ''}${x.excluded ? ' · ' + x.excluded : ''}</span>
+            <span class="mh-t">${x.sw === 'switch2' ? '<b class="mh-s2">Switch 2</b> · ' : ''}${x.pk ? (x.pk === 'box' ? '📦 box · ' : 'kaset saja · ') : ''}${x.sold ? x.sold.toLocaleString('id-ID') + ' terjual' : ''}${x.condition ? ' · ' + x.condition : ''}${x.excluded ? ' · ' + x.excluded : ''}</span>
           </label>`).join('') : '<div class="mh-note">Belum ada kartu terbaca. Tunggu hasil muncul / scroll, lalu ↻ Baca ulang.</div>'}</div>
         <div class="mh-note">Centang/hapus centang juga bisa langsung di kartu Shopee (kotak <b>#nomor</b> di pojok kiri atas kartu). Klik <b>#nomor</b> di daftar untuk menggulir ke kartunya.</div>
         <div class="mh-note">Semua yang dicentang dihitung sebagai pasaran judul ini. Listing judul lain, digital/aksesori, dan baru/segel otomatis tidak dicentang — periksa sisanya.</div>
-        <button class="mh-btn mh-wide" data-mh="send" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Mengirim…' : `Kirim ${sel.length} harga ke Mercari Hunt`}</button>
+        <button class="mh-btn mh-wide" data-mh="send" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Mengirim…' : `Kirim ${sel.length} harga (${state.pack === 'box' ? 'box' : 'kaset'}) ke Mercari Hunt`}</button>
         ${state.msg ? `<div class="mh-note ${state.bad ? 'mh-err' : 'mh-ok'}">${state.msg}</div>` : ''}
         <div class="mh-cfgline"><a href="#" data-mh="cfg">${state.showCfg ? 'Tutup pengaturan' : 'Pengaturan'}</a>${state.token ? ' · token tersimpan' : ' · <b class="mh-err">token belum diisi</b>'}</div>
         ${state.showCfg ? `<div class="mh-cfg">
@@ -350,6 +373,13 @@
 
   function onInput(e) {
     const t = e.target;
+    if (t.name === 'mh-pack') {
+      state.pack = t.value === 'box' ? 'box' : 'kaset';
+      sessionStorage.setItem('ck_mh_pack', state.pack);
+      state.items = []; state.checked = new Set();
+      scan();
+      return;
+    }
     if (t.name === 'mh-plat') {
       state.platform = t.value === 'switch2' ? 'switch2' : 'switch1';
       store.set({ mh_platform: state.platform });
@@ -363,7 +393,7 @@
       const sum = panel.querySelector('.mh-sum');
       const btn = panel.querySelector('[data-mh="send"]');
       const n = state.checked.size;
-      if (btn && !state.busy) btn.textContent = `Kirim ${n} harga ke Mercari Hunt`;
+      if (btn && !state.busy) btn.textContent = `Kirim ${n} harga (${state.pack === "box" ? "box" : "kaset"}) ke Mercari Hunt`;
       if (sum && sum.firstChild && sum.firstChild.nodeType === 3) sum.firstChild.textContent = `${state.items.length} listing terbaca · ${n} dipilih `;
       return;
     }
@@ -383,11 +413,14 @@
     lastUrl = location.href;
     const t = new URLSearchParams(location.search).get('mh_title');
     if (t) { state.titleId = t; sessionStorage.setItem('ck_mh_title', t); }
+    const pkp = new URLSearchParams(location.search).get('mh_pack');
+    if (pkp === 'box' || pkp === 'kaset') { state.pack = pkp; sessionStorage.setItem('ck_mh_pack', pkp); }
     state.keyword = new URLSearchParams(location.search).get('keyword') || state.keyword;
     if (state.open) setTimeout(scan, 1500); else render();
   }, 1000);
 
   state.titleId = readTitleParam();
+  state.pack = readPackParam();
   // Buka otomatis kalau datang dari tombol "Cek pasaran Shopee" di Mercari Hunt.
   if (new URLSearchParams(location.search).get('mh_title')) {
     state.open = true;
